@@ -10,11 +10,16 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.provider.Settings
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
 
 /**
  * Solo está en marcha mientras hay apps bloqueadas (con una notificación fija).
@@ -24,6 +29,7 @@ class BlockService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var current: String? = null
+    private var currentTime = 0L
 
     private val tick = object : Runnable {
         override fun run() {
@@ -46,6 +52,7 @@ class BlockService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
+        hideOverlay()
         // Si nos cierran con apps todavía bloqueadas, volvemos a arrancar
         if (Store.blocked(this).isNotEmpty()) Watchdog.restartSoon(this)
         super.onDestroy()
@@ -85,20 +92,79 @@ class BlockService : Service() {
         if (!power.isInteractive) return
         val blocked = Store.blocked(this)
         if (blocked.isEmpty()) {
+            hideOverlay()
             stopSelf()
             return
         }
-        val pkg = foregroundApp() ?: return
-        if (pkg in blocked) {
+        val pkg = foregroundApp()
+        // Se tapa si la app de delante está bloqueada, salvo que el usuario acabe de pulsar "Vale"
+        // y la app no se haya vuelto a abrir desde entonces.
+        if (pkg != null && pkg in blocked && currentTime > dismissedAt) showOverlay(pkg) else hideOverlay()
+    }
+
+    // ---- Capa de bloqueo dibujada encima de todo (no depende de abrir pantallas) ----
+
+    private var overlay: View? = null
+    private var overlayPkg: String? = null
+    private var dismissedAt = 0L
+    private var lastFallbackFor = 0L
+
+    private fun showOverlay(pkg: String) {
+        if (!Settings.canDrawOverlays(this)) {
+            // Sin permiso de capa: plan B, abrir la pantalla como actividad (una vez por apertura)
+            if (lastFallbackFor == currentTime) return
+            lastFallbackFor = currentTime
             try {
                 startActivity(
-                    Intent(this, BlockedActivity::class.java)
-                        .putExtra("pkg", pkg)
+                    Intent(this, BlockedActivity::class.java).putExtra("pkg", pkg)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 )
             } catch (_: Exception) {
             }
+            return
         }
+        if (overlay != null && overlayPkg == pkg) return
+        hideOverlay()
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val v = BlockedScreen.build(this, pkg) { dismiss() }
+        v.isFocusableInTouchMode = true
+        v.setOnKeyListener { _, code, ev ->
+            if (code == KeyEvent.KEYCODE_BACK) {
+                if (ev.action == KeyEvent.ACTION_UP) dismiss()
+                true
+            } else false
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.OPAQUE
+        )
+        try {
+            wm.addView(v, lp)
+            v.requestFocus()
+            overlay = v
+            overlayPkg = pkg
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun hideOverlay() {
+        val v = overlay ?: return
+        try {
+            (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeViewImmediate(v)
+        } catch (_: Exception) {
+        }
+        overlay = null
+        overlayPkg = null
+    }
+
+    /** "Vale" o atrás: a la pantalla de inicio. Si vuelves a abrir la app, se vuelve a tapar. */
+    private fun dismiss() {
+        dismissedAt = currentTime
+        BlockedScreen.goHome(this)
+        hideOverlay()
     }
 
     /** Última app que pasó a primer plano, según el registro de uso de Android. */
@@ -120,7 +186,10 @@ class BlockService : Service() {
                 latest = e.packageName
             }
         }
-        if (latest != null) current = latest
+        if (latest != null && latestTime >= currentTime) {
+            current = latest
+            currentTime = latestTime
+        }
         return current
     }
 
