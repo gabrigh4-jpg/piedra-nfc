@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -34,9 +35,16 @@ class BlockedActivity : Activity() {
             setBackgroundColor(Color.parseColor("#2E2C29"))
             setPadding((32 * dp).toInt(), 0, (32 * dp).toInt(), 0)
         }
+        val grey = Util.greyIcon(this, pkg)
+        if (grey != null) {
+            root.addView(ImageView(this).apply {
+                setImageDrawable(grey)
+                layoutParams = LinearLayout.LayoutParams((88 * dp).toInt(), (88 * dp).toInt())
+            })
+        }
         root.addView(TextView(this).apply {
             text = "🔒"
-            textSize = 64f
+            textSize = if (grey != null) 32f else 64f
             gravity = Gravity.CENTER
         })
         root.addView(TextView(this).apply {

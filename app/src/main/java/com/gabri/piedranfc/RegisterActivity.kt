@@ -178,14 +178,19 @@ class RegisterActivity : Activity(), NfcAdapter.ReaderCallback {
         group.setOnCheckedChangeListener { _, _ -> updateHint() }
         updateHint()
 
-        val boxes = Util.launchableApps(this).map { (pkg, lbl) ->
-            CheckBox(this).apply {
-                text = lbl
+        // Cada app: icono + nombre + casilla. Tocar en cualquier parte de la fila marca la casilla.
+        val boxes = Util.launchableApps(this).map { (pkg, _) ->
+            val row = Util.appRow(this, pkg, grey = false)
+            row.getChildAt(1).layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            val box = CheckBox(this).apply {
                 tag = pkg
                 isChecked = existing?.apps?.contains(pkg) == true
             }
+            row.addView(box)
+            row.setOnClickListener { box.isChecked = !box.isChecked }
+            root.addView(row)
+            box
         }
-        boxes.forEach { root.addView(it) }
 
         root.addView(Button(this).apply {
             text = "Guardar"

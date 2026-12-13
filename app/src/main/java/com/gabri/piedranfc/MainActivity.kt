@@ -55,13 +55,15 @@ class MainActivity : Activity() {
 
         // Estado actual
         root.addView(TextView(this).apply {
-            text = if (locked)
-                "🔒 Bloqueadas: " + blocked.map { Util.label(this@MainActivity, it) }.sorted().joinToString(", ")
-            else
-                "🔓 Todo desbloqueado"
+            text = if (locked) "🔒 Bloqueadas ahora (${blocked.size})" else "🔓 Todo desbloqueado"
             textSize = 17f
-            setPadding(0, px(12), 0, px(12))
+            setPadding(0, px(12), 0, px(6))
         })
+        if (locked) {
+            blocked.sortedBy { Util.label(this, it).lowercase() }
+                .forEach { root.addView(Util.appRow(this, it, grey = true, sizeDp = 32)) }
+            root.addView(TextView(this).apply { setPadding(0, px(8), 0, 0) })
+        }
 
         // Permisos necesarios
         val nfc = NfcAdapter.getDefaultAdapter(this)

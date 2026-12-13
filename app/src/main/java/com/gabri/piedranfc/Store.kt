@@ -3,7 +3,15 @@ package com.gabri.piedranfc
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.drawable.Drawable
 import android.nfc.Tag
+import android.view.Gravity
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.os.VibrationEffect
 import android.os.Vibrator
 import org.json.JSONArray
@@ -117,6 +125,39 @@ object Util {
         pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
     } catch (e: PackageManager.NameNotFoundException) {
         pkg
+    }
+
+    fun icon(c: Context, pkg: String): Drawable? = try {
+        c.packageManager.getApplicationIcon(pkg)
+    } catch (e: PackageManager.NameNotFoundException) {
+        null
+    }
+
+    /** Icono en gris y semitransparente, para las apps bloqueadas. */
+    fun greyIcon(c: Context, pkg: String): Drawable? = icon(c, pkg)?.mutate()?.apply {
+        colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+        alpha = 130
+    }
+
+    /** Fila con icono + nombre de app. Si grey = true, la pinta en gris. */
+    fun appRow(c: Context, pkg: String, grey: Boolean, sizeDp: Int = 40): LinearLayout {
+        val dp = c.resources.displayMetrics.density
+        val row = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, (4 * dp).toInt(), 0, (4 * dp).toInt())
+        }
+        row.addView(ImageView(c).apply {
+            setImageDrawable(if (grey) greyIcon(c, pkg) else icon(c, pkg))
+            layoutParams = LinearLayout.LayoutParams((sizeDp * dp).toInt(), (sizeDp * dp).toInt())
+        })
+        row.addView(TextView(c).apply {
+            text = label(c, pkg)
+            textSize = 16f
+            if (grey) setTextColor(Color.GRAY)
+            setPadding((12 * dp).toInt(), 0, 0, 0)
+        })
+        return row
     }
 
     fun vibrate(c: Context) {
