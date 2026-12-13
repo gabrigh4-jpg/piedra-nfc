@@ -12,6 +12,7 @@ import android.net.Uri
 import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 import android.widget.Button
@@ -76,6 +77,18 @@ class MainActivity : Activity() {
         if (!usageOn()) {
             root.addView(warn("Falta el permiso de «Acceso de uso»: sirve para saber qué app abres. Busca Piedra NFC en la lista y actívalo."))
             root.addView(button("Dar acceso de uso") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) })
+        }
+        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (!power.isIgnoringBatteryOptimizations(packageName)) {
+            root.addView(warn("El ahorro de batería puede cerrar el bloqueo al rato. Quítale la optimización de batería a Piedra NFC (elige «Permitir» o «Sin restricciones»)."))
+            root.addView(button("Quitar optimización de batería") {
+                try {
+                    @Suppress("BatteryLife")
+                    startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+                } catch (_: Exception) {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                }
+            })
         }
         if (!Settings.canDrawOverlays(this)) {
             root.addView(warn("Falta el permiso de «Mostrar sobre otras apps»: sirve para tapar la app bloqueada."))

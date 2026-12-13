@@ -46,7 +46,14 @@ class BlockService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
+        // Si nos cierran con apps todavía bloqueadas, volvemos a arrancar
+        if (Store.blocked(this).isNotEmpty()) Watchdog.restartSoon(this)
         super.onDestroy()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (Store.blocked(this).isNotEmpty()) Watchdog.restartSoon(this)
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -124,8 +131,10 @@ class BlockService : Service() {
         fun sync(c: Context) {
             val i = Intent(c, BlockService::class.java)
             if (Store.blocked(c).isEmpty()) {
+                Watchdog.cancel(c)
                 c.stopService(i)
             } else {
+                Watchdog.schedule(c)
                 try {
                     c.startForegroundService(i)
                 } catch (_: Exception) {
