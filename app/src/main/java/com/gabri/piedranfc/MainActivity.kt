@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         BlockService.sync(this)
+        IconSwitcher.update(this)
         render()
     }
 
@@ -157,7 +158,12 @@ class MainActivity : Activity() {
         root.addView(CheckBox(this).apply {
             text = "Cambiar el icono de la app según el estado (piedra con musgo = bloqueado)"
             isChecked = IconSwitcher.enabled(this@MainActivity)
-            setOnCheckedChangeListener { _, on -> IconSwitcher.setEnabled(this@MainActivity, on) }
+            setOnCheckedChangeListener { _, on -> IconSwitcher.setEnabled(this@MainActivity, on); render() }
+        })
+        root.addView(TextView(this).apply {
+            text = "Icono activo según Android: " + IconSwitcher.current(this@MainActivity)
+            textSize = 13f
+            setTextColor(Color.GRAY)
         })
         root.addView(TextView(this).apply {
             text = "Si al cambiar el icono desaparece de tu pantalla de inicio, añádelo otra vez desde el cajón de apps; " +

@@ -3,6 +3,7 @@ package com.gabri.piedranfc
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 
 /**
  * Cambia el icono de la app según el estado: piedra con musgo si hay bloqueo, piedra lisa si no.
@@ -20,14 +21,26 @@ object IconSwitcher {
 
     fun update(c: Context) {
         val musgo = enabled(c) && Store.blocked(c).isNotEmpty()
-        set(c, "IconMusgo", musgo)
-        set(c, "IconLisa", !musgo)
+        // Primero se activa el nuevo y luego se apaga el viejo, para que nunca se quede sin icono
+        if (musgo) {
+            set(c, "IconMusgo", true); set(c, "IconLisa", false)
+        } else {
+            set(c, "IconLisa", true); set(c, "IconMusgo", false)
+        }
     }
 
     private fun set(c: Context, alias: String, on: Boolean) {
         val cn = ComponentName(c, "${c.packageName}.$alias")
         val state = if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
         if (c.packageManager.getComponentEnabledSetting(cn) == state) return
-        c.packageManager.setComponentEnabledSetting(cn, state, PackageManager.DONT_KILL_APP)
+        var flags = PackageManager.DONT_KILL_APP
+        if (Build.VERSION.SDK_INT >= 33) flags = flags or PackageManager.SYNCHRONOUS
+        c.packageManager.setComponentEnabledSetting(cn, state, flags)
+    }
+
+    /** Qué icono tiene activo Android ahora mismo (para comprobar que el cambio se ha aplicado). */
+    fun current(c: Context): String {
+        val cn = ComponentName(c, "${c.packageName}.IconMusgo")
+        return if (c.packageManager.getComponentEnabledSetting(cn) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) "piedra con musgo" else "piedra lisa"
     }
 }
