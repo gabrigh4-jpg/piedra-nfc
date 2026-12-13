@@ -141,7 +141,7 @@ class MainActivity : Activity() {
                     root.addView(TextView(this).apply {
                         text = "Podrás desbloquear todo en ${left / 60000 + 1} min. Vuelve a abrir la app entonces."
                     })
-                    root.addView(button("Cancelar") { Store.setEmergency(this, 0L); render() })
+                    root.addView(button("Cancelar la petición (las apps siguen bloqueadas)") { Store.setEmergency(this, 0L); BlockService.sync(this); render() })
                 }
                 else -> root.addView(button("Desbloquear todo ahora") {
                     Store.setBlocked(this, emptySet()); render()

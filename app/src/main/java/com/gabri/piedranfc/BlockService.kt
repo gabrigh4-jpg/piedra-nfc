@@ -24,7 +24,6 @@ class BlockService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var current: String? = null
-    private var lastQuery = 0L
 
     private val tick = object : Runnable {
         override fun run() {
@@ -36,7 +35,6 @@ class BlockService : Service() {
     override fun onCreate() {
         super.onCreate()
         goForeground()
-        lastQuery = System.currentTimeMillis() - 60_000
         handler.post(tick)
     }
 
@@ -99,15 +97,23 @@ class BlockService : Service() {
     /** Última app que pasó a primer plano, según el registro de uso de Android. */
     private fun foregroundApp(): String? {
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        // Se mira siempre una ventana de 30 s (no solo lo nuevo desde la última vez): algunos móviles
+        // registran la apertura de una app con retraso, y así no se escapa ninguna.
         val now = System.currentTimeMillis()
-        val events = usm.queryEvents(lastQuery - 2000, now)
-        lastQuery = now
+        val from = if (current == null) now - 10 * 60_000 else now - 30_000
+        val events = usm.queryEvents(from, now)
         val e = UsageEvents.Event()
+        var latestTime = -1L
+        var latest: String? = null
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
             @Suppress("DEPRECATION")
-            if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) current = e.packageName
+            if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND && e.timeStamp >= latestTime) {
+                latestTime = e.timeStamp
+                latest = e.packageName
+            }
         }
+        if (latest != null) current = latest
         return current
     }
 
