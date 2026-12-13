@@ -70,6 +70,7 @@ object Store {
         if (apps.isEmpty()) e.putLong("emergency", 0L)
         e.commit()
         BlockService.sync(c)
+        PiedraWidget.refresh(c)
     }
 
     fun emergencyAt(c: Context): Long = prefs(c).getLong("emergency", 0L)
