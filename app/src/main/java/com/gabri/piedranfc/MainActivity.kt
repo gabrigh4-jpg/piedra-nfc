@@ -1,12 +1,18 @@
 package com.gabri.piedranfc
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.AppOpsManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.nfc.NfcAdapter
+import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
@@ -18,8 +24,19 @@ class MainActivity : Activity() {
 
     private val dp by lazy { resources.displayMetrics.density }
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Para que se vea la notificación de "Bloqueo activo"
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        BlockService.sync(this)
         render()
     }
 
@@ -52,18 +69,14 @@ class MainActivity : Activity() {
             root.addView(warn("El NFC está desactivado."))
             root.addView(button("Activar NFC") { startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) })
         }
-        if (!accessibilityOn()) {
-            root.addView(
-                warn(
-                    "Falta el permiso de accesibilidad: sin él la app no puede bloquear nada.\n\n" +
-                        "Ajustes → Accesibilidad → Apps instaladas → Piedra NFC → activar.\n\n" +
-                        "Si sale gris o te dice que es un «ajuste restringido»: abre la info de la app, " +
-                        "pulsa ⋮ (arriba a la derecha) → «Permitir ajustes restringidos», y vuelve a intentarlo."
-                )
-            )
-            root.addView(button("Abrir accesibilidad") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
-            root.addView(button("Abrir info de la app") {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        if (!usageOn()) {
+            root.addView(warn("Falta el permiso de «Acceso de uso»: sirve para saber qué app abres. Busca Piedra NFC en la lista y actívalo."))
+            root.addView(button("Dar acceso de uso") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) })
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            root.addView(warn("Falta el permiso de «Mostrar sobre otras apps»: sirve para tapar la app bloqueada."))
+            root.addView(button("Dar permiso") {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             })
         }
 
@@ -142,11 +155,15 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
-    private fun accessibilityOn(): Boolean {
-        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        val full = "$packageName/${BlockService::class.java.name}"
-        val short = "$packageName/.BlockService"
-        return enabled.split(':').any { it.equals(full, true) || it.equals(short, true) }
+    private fun usageOn(): Boolean {
+        val ops = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val mode = if (Build.VERSION.SDK_INT >= 29) {
+            ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName)
+        } else {
+            @Suppress("DEPRECATION")
+            ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName)
+        }
+        return mode == AppOpsManager.MODE_ALLOWED
     }
 
     private fun lockedToast() =

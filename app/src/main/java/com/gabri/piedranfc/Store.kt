@@ -61,6 +61,7 @@ object Store {
         val e = prefs(c).edit().putStringSet("blocked", HashSet(apps))
         if (apps.isEmpty()) e.putLong("emergency", 0L)
         e.commit()
+        BlockService.sync(c)
     }
 
     fun emergencyAt(c: Context): Long = prefs(c).getLong("emergency", 0L)

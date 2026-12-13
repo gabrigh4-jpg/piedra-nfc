@@ -1,25 +1,130 @@
 package com.gabri.piedranfc
 
-import android.accessibilityservice.AccessibilityService
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
 import android.content.Intent
-import android.view.accessibility.AccessibilityEvent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
 
-/** Vigila qué app se abre. Si está bloqueada, manda a la pantalla de inicio y muestra el aviso. */
-class BlockService : AccessibilityService() {
+/**
+ * Solo está en marcha mientras hay apps bloqueadas (con una notificación fija).
+ * Cada medio segundo mira qué app está delante (permiso "acceso de uso") y, si está bloqueada, la tapa.
+ */
+class BlockService : Service() {
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val pkg = event.packageName?.toString() ?: return
-        if (pkg == packageName) return
-        if (pkg !in Store.blocked(this)) return
+    private val handler = Handler(Looper.getMainLooper())
+    private var current: String? = null
+    private var lastQuery = 0L
 
-        performGlobalAction(GLOBAL_ACTION_HOME)
-        startActivity(
-            Intent(this, BlockedActivity::class.java)
-                .putExtra("pkg", pkg)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        )
+    private val tick = object : Runnable {
+        override fun run() {
+            check()
+            handler.postDelayed(this, 500)
+        }
     }
 
-    override fun onInterrupt() {}
+    override fun onCreate() {
+        super.onCreate()
+        goForeground()
+        lastQuery = System.currentTimeMillis() - 60_000
+        handler.post(tick)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        goForeground()
+        if (Store.blocked(this).isEmpty()) stopSelf()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(tick)
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun goForeground() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL, "Bloqueo activo", NotificationManager.IMPORTANCE_LOW)
+        )
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val n: Notification = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_lock)
+            .setContentTitle("🔒 Bloqueo activo")
+            .setContentText("Pasa la pegatina de desbloqueo para liberar las apps")
+            .setOngoing(true)
+            .setContentIntent(open)
+            .build()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(1, n)
+        }
+    }
+
+    private fun check() {
+        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (!power.isInteractive) return
+        val blocked = Store.blocked(this)
+        if (blocked.isEmpty()) {
+            stopSelf()
+            return
+        }
+        val pkg = foregroundApp() ?: return
+        if (pkg in blocked) {
+            try {
+                startActivity(
+                    Intent(this, BlockedActivity::class.java)
+                        .putExtra("pkg", pkg)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                )
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** Última app que pasó a primer plano, según el registro de uso de Android. */
+    private fun foregroundApp(): String? {
+        val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val now = System.currentTimeMillis()
+        val events = usm.queryEvents(lastQuery - 2000, now)
+        lastQuery = now
+        val e = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(e)
+            @Suppress("DEPRECATION")
+            if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) current = e.packageName
+        }
+        return current
+    }
+
+    companion object {
+        private const val CHANNEL = "bloqueo"
+
+        /** Arranca el vigilante si hay apps bloqueadas y lo para si no. */
+        fun sync(c: Context) {
+            val i = Intent(c, BlockService::class.java)
+            if (Store.blocked(c).isEmpty()) {
+                c.stopService(i)
+            } else {
+                try {
+                    c.startForegroundService(i)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
 }

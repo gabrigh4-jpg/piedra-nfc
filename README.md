@@ -16,8 +16,12 @@ App de Android para bloquear y desbloquear apps con pegatinas NFC.
 
 ## Primera configuración
 
-1. Abre la app y activa el permiso de **accesibilidad** (la app te lleva al ajuste).
-   Si aparece en gris o como «ajuste restringido», ve a la info de la app, pulsa ⋮ y elige «Permitir ajustes restringidos».
+1. Abre la app y dale los permisos que te pide (cada uno tiene su botón):
+   - **Acceso de uso**: para saber qué app tienes abierta.
+   - **Mostrar sobre otras apps**: para tapar la app bloqueada.
+   - **Notificaciones**: para ver el aviso de «Bloqueo activo».
+
+   No usa el permiso de accesibilidad, porque Google Play Protect bloquea la instalación de apps externas que lo piden.
 2. **+ Añadir pegatina**: acerca la pegatina del escritorio, ponle nombre, elige «Solo bloquea» y marca las apps.
 3. **+ Añadir pegatina**: acerca la pegatina escondida, elige «Solo desbloquea». Si no marcas ninguna app, desbloquea todas.
 
