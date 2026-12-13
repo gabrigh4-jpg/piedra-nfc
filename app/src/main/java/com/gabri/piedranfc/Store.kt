@@ -71,6 +71,7 @@ object Store {
         e.commit()
         BlockService.sync(c)
         PiedraWidget.refresh(c)
+        IconSwitcher.update(c)
     }
 
     fun emergencyAt(c: Context): Long = prefs(c).getLong("emergency", 0L)

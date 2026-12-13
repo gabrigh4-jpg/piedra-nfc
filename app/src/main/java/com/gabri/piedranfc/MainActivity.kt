@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -146,6 +147,23 @@ class MainActivity : Activity() {
                 })
             }
         }
+
+        // Opciones
+        root.addView(TextView(this).apply {
+            text = "Opciones"
+            textSize = 20f
+            setPadding(0, px(28), 0, px(4))
+        })
+        root.addView(CheckBox(this).apply {
+            text = "Cambiar el icono de la app según el estado (piedra con musgo = bloqueado)"
+            isChecked = IconSwitcher.enabled(this@MainActivity)
+            setOnCheckedChangeListener { _, on -> IconSwitcher.setEnabled(this@MainActivity, on) }
+        })
+        root.addView(TextView(this).apply {
+            text = "Si al cambiar el icono desaparece de tu pantalla de inicio, añádelo otra vez desde el cajón de apps; " +
+                "algunos launchers lo hacen. También tienes el widget «Piedra» para la pantalla de inicio."
+            textSize = 13f
+        })
 
         root.addView(TextView(this).apply {
             text = "Versión " + packageManager.getPackageInfo(packageName, 0).versionName

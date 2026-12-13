@@ -26,19 +26,39 @@
 
     <application
         android:allowBackup="true"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_lisa"
         android:label="Piedra NFC"
         android:theme="@android:style/Theme.DeviceDefault.Light">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTop" />
+
+        <!-- Dos entradas al menú con distinto icono: solo una está activa según el estado -->
+        <activity-alias
+            android:name=".IconLisa"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_lisa"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconMusgo"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_musgo"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <activity
             android:name=".RegisterActivity"
