@@ -1,0 +1,220 @@
+package com.gabri.piedranfc
+
+import android.app.Activity
+import android.nfc.NdefMessage
+import android.nfc.NdefRecord
+import android.nfc.NfcAdapter
+import android.nfc.Tag
+import android.nfc.tech.Ndef
+import android.nfc.tech.NdefFormatable
+import android.os.Bundle
+import android.view.Gravity
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+
+/**
+ * Añadir una pegatina (se escanea, se graba y se configura) o editar una ya registrada (extra "uid").
+ */
+class RegisterActivity : Activity(), NfcAdapter.ReaderCallback {
+
+    private var nfc: NfcAdapter? = null
+    private var scanning = false
+    private val dp by lazy { resources.displayMetrics.density }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        nfc = NfcAdapter.getDefaultAdapter(this)
+        val uid = intent.getStringExtra("uid")
+        if (uid != null) {
+            showForm(uid, Store.sticker(this, uid), null)
+        } else {
+            showScanScreen()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (scanning) startReader()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        nfc?.disableReaderMode(this)
+    }
+
+    private fun startReader() {
+        val flags = NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or
+            NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_NFC_V
+        nfc?.enableReaderMode(this, this, flags, null)
+    }
+
+    private fun showScanScreen() {
+        scanning = true
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(px(32), 0, px(32), 0)
+        }
+        root.addView(TextView(this).apply {
+            text = "📲"
+            textSize = 56f
+            gravity = Gravity.CENTER
+        })
+        root.addView(TextView(this).apply {
+            text = "Acerca la pegatina a la parte de atrás del móvil"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setPadding(0, px(16), 0, px(8))
+        })
+        root.addView(TextView(this).apply {
+            text = "Mantenla quieta un segundo: la app la va a grabar para reconocerla."
+            textSize = 14f
+            gravity = Gravity.CENTER
+        })
+        setContentView(root)
+    }
+
+    /** Se ejecuta en otro hilo cuando el lector detecta una pegatina. */
+    override fun onTagDiscovered(tag: Tag) {
+        val uid = Util.uid(tag)
+        val written = writeOurRecord(tag)
+        runOnUiThread {
+            if (!scanning) return@runOnUiThread
+            scanning = false
+            nfc?.disableReaderMode(this)
+            Util.vibrate(this)
+            showForm(uid, Store.sticker(this, uid), written)
+        }
+    }
+
+    /**
+     * Graba en la pegatina un registro propio (tipo MIME + nombre de la app).
+     * Gracias a eso, Android abre Piedra NFC directamente al detectarla, sin preguntar.
+     */
+    private fun writeOurRecord(tag: Tag): Boolean {
+        val msg = NdefMessage(
+            arrayOf(
+                NdefRecord.createMime("application/vnd.piedranfc", "1".toByteArray()),
+                NdefRecord.createApplicationRecord(packageName)
+            )
+        )
+        return try {
+            val ndef = Ndef.get(tag)
+            if (ndef != null) {
+                ndef.connect()
+                val ok = ndef.isWritable && ndef.maxSize >= msg.byteArrayLength
+                if (ok) ndef.writeNdefMessage(msg)
+                ndef.close()
+                ok
+            } else {
+                val f = NdefFormatable.get(tag) ?: return false
+                f.connect()
+                f.format(msg)
+                f.close()
+                true
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun showForm(uid: String, existing: Sticker?, written: Boolean?) {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(20), px(20), px(20), px(40))
+        }
+
+        root.addView(TextView(this).apply {
+            text = if (existing == null) "Nueva pegatina" else "Editar pegatina"
+            textSize = 24f
+        })
+        if (written == false) {
+            root.addView(TextView(this).apply {
+                text = "⚠️ No se ha podido grabar la pegatina (¿está protegida?). Funcionará igual, pero puede que Android te pregunte con qué app abrirla."
+                textSize = 13f
+                setPadding(0, px(8), 0, 0)
+            })
+        }
+
+        root.addView(label("Nombre"))
+        val name = EditText(this).apply {
+            hint = "Ej. Piedra escritorio"
+            setText(existing?.name ?: "")
+            setSingleLine()
+        }
+        root.addView(name)
+
+        root.addView(label("¿Qué hace?"))
+        val modes = listOf(Store.MODE_LOCK, Store.MODE_UNLOCK, Store.MODE_TOGGLE)
+        val group = RadioGroup(this)
+        modes.forEachIndexed { i, m ->
+            group.addView(RadioButton(this).apply {
+                id = 1000 + i
+                text = Util.modeText(m)
+            })
+        }
+        group.check(1000 + modes.indexOf(existing?.mode ?: Store.MODE_LOCK).coerceAtLeast(0))
+        root.addView(group)
+
+        root.addView(label("Apps"))
+        val hint = TextView(this).apply {
+            textSize = 13f
+            setPadding(0, 0, 0, px(8))
+        }
+        root.addView(hint)
+        fun updateHint() {
+            hint.text = if (group.checkedRadioButtonId == 1001)
+                "Si no marcas ninguna, esta pegatina desbloquea todas las apps."
+            else
+                "Marca las apps que quieres bloquear."
+        }
+        group.setOnCheckedChangeListener { _, _ -> updateHint() }
+        updateHint()
+
+        val boxes = Util.launchableApps(this).map { (pkg, lbl) ->
+            CheckBox(this).apply {
+                text = lbl
+                tag = pkg
+                isChecked = existing?.apps?.contains(pkg) == true
+            }
+        }
+        boxes.forEach { root.addView(it) }
+
+        root.addView(Button(this).apply {
+            text = "Guardar"
+            setOnClickListener {
+                val n = name.text.toString().trim()
+                val mode = modes[group.checkedRadioButtonId - 1000]
+                val apps = boxes.filter { it.isChecked }.map { it.tag as String }.toSet()
+                when {
+                    n.isEmpty() -> toast("Ponle un nombre")
+                    mode != Store.MODE_UNLOCK && apps.isEmpty() -> toast("Elige al menos una app")
+                    else -> {
+                        Store.upsert(this@RegisterActivity, Sticker(uid, n, mode, apps))
+                        toast("Guardada")
+                        finish()
+                    }
+                }
+            }
+        })
+
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun label(t: String) = TextView(this).apply {
+        text = t
+        textSize = 16f
+        setPadding(0, px(20), 0, px(4))
+    }
+
+    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
+
+    private fun px(v: Int) = (v * dp).toInt()
+}

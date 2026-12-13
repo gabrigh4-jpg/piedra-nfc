@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="acc_desc">Piedra NFC usa la accesibilidad solo para saber qué app se abre y taparla si la tienes bloqueada. No lee ni guarda nada de lo que hay en pantalla.</string>
+</resources>
