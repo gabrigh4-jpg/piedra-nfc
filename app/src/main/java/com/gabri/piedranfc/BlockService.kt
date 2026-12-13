@@ -99,16 +99,15 @@ class BlockService : Service() {
             return
         }
         val pkg = foregroundApp()
-        // Se tapa si la app de delante está bloqueada, salvo que el usuario acabe de pulsar "Vale"
-        // y la app no se haya vuelto a abrir desde entonces.
-        if (pkg != null && pkg in blocked && currentTime > dismissedAt) showOverlay(pkg) else hideOverlay()
+        // La capa está puesta mientras la app de delante esté bloqueada, y solo se quita cuando
+        // Android confirma que delante hay otra app (nunca por pulsar un botón).
+        if (pkg != null && pkg in blocked) showOverlay(pkg) else hideOverlay()
     }
 
     // ---- Capa de bloqueo dibujada encima de todo (no depende de abrir pantallas) ----
 
     private var overlay: View? = null
     private var overlayPkg: String? = null
-    private var dismissedAt = 0L
     private var lastFallbackFor = 0L
 
     private fun showOverlay(pkg: String) {
@@ -162,11 +161,13 @@ class BlockService : Service() {
         overlayPkg = null
     }
 
-    /** "Vale" o atrás: a la pantalla de inicio. Si vuelves a abrir la app, se vuelve a tapar. */
+    /**
+     * "Vale" o atrás: pide ir a la pantalla de inicio, pero NO quita la capa.
+     * La capa se quita sola cuando de verdad estás en otra app. Si Android no deja ir al inicio,
+     * la capa sigue tapando y puedes salir con el gesto del sistema.
+     */
     private fun dismiss() {
-        dismissedAt = currentTime
         BlockedScreen.goHome(this)
-        hideOverlay()
     }
 
     /** Última app que pasó a primer plano, según el registro de uso de Android. */
