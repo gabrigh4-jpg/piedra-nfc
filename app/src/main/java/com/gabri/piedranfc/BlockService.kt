@@ -9,8 +9,10 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -190,7 +192,68 @@ class BlockService : Service() {
             current = latest
             currentTime = latestTime
         }
+        trackWebApps(usm, now)
+        // Si estamos en el navegador que abrió una app web bloqueada, cuenta como esa app web
+        val proxy = proxyBlocked
+        if (proxy != null && current == proxyBrowser) return proxy
         return current
+    }
+
+    // ---- Apps web (las que se instalan desde Chrome): se abren un instante y pasan el control al navegador ----
+
+    private var browsers: Set<String> = emptySet()
+    private var lastProcessed = 0L
+    private var lastBlockedPkg: String? = null
+    private var lastBlockedTime = 0L
+    private var proxyBlocked: String? = null
+    private var proxyBrowser: String? = null
+
+    /** Navegadores instalados: apps que abren enlaces web. */
+    private fun loadBrowsers() {
+        @Suppress("DEPRECATION")
+        browsers = packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")), PackageManager.MATCH_ALL
+        ).map { it.activityInfo.packageName }.toSet()
+    }
+
+    /**
+     * Si una app bloqueada pasa a primer plano y en menos de 4 s la sustituye un navegador,
+     * ese navegador queda "marcado" como la app bloqueada hasta que se cambie a otra app.
+     */
+    private fun trackWebApps(usm: UsageStatsManager, now: Long) {
+        if (browsers.isEmpty()) loadBrowsers()
+        val blocked = Store.blocked(this)
+        val from = if (lastProcessed == 0L) now - 60_000 else lastProcessed
+        val events = usm.queryEvents(from, now)
+        val e = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(e)
+            @Suppress("DEPRECATION")
+            if (e.eventType != UsageEvents.Event.MOVE_TO_FOREGROUND || e.timeStamp <= lastProcessed) continue
+            val p = e.packageName
+            when {
+                p in blocked -> {
+                    lastBlockedPkg = p
+                    lastBlockedTime = e.timeStamp
+                    proxyBlocked = null
+                    proxyBrowser = null
+                }
+                p in browsers && lastBlockedPkg != null && e.timeStamp - lastBlockedTime <= 4000 -> {
+                    proxyBlocked = lastBlockedPkg
+                    proxyBrowser = p
+                }
+                p != proxyBrowser -> {
+                    proxyBlocked = null
+                    proxyBrowser = null
+                }
+            }
+            lastProcessed = e.timeStamp
+        }
+        // Si se desbloquea esa app, se olvida la marca
+        if (proxyBlocked != null && proxyBlocked !in blocked) {
+            proxyBlocked = null
+            proxyBrowser = null
+        }
     }
 
     companion object {
