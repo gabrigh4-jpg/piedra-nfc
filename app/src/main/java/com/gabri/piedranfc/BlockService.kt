@@ -42,6 +42,7 @@ class BlockService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        Diag.log("servicio arrancado")
         goForeground()
         handler.post(tick)
     }
@@ -147,7 +148,9 @@ class BlockService : Service() {
             v.requestFocus()
             overlay = v
             overlayPkg = pkg
-        } catch (_: Exception) {
+            Diag.log("CAPA ON  $pkg")
+        } catch (ex: Exception) {
+            Diag.log("CAPA ERROR ${ex.javaClass.simpleName}: ${ex.message}")
         }
     }
 
@@ -159,6 +162,7 @@ class BlockService : Service() {
         }
         overlay = null
         overlayPkg = null
+        Diag.log("CAPA OFF (delante: $current)")
     }
 
     /**
@@ -170,31 +174,53 @@ class BlockService : Service() {
         BlockedScreen.goHome(this)
     }
 
-    /** Última app que pasó a primer plano, según el registro de uso de Android. */
+    // ---- Qué apps están abiertas en pantalla ----
+    // Se sigue app por app con los eventos de "abierta" (RESUMED) y "cerrada" (PAUSED/STOPPED/DESTROYED).
+    // Una app bloqueada queda tapada hasta que Android diga que ESA app se ha cerrado, da igual en qué
+    // orden lleguen los eventos de otras apps (el inicio o recientes a veces llegan desordenados).
+
+    private val resumed = HashMap<String, Pair<String, Long>>() // "paquete/actividad" -> (paquete, hora)
+    private val seen = HashMap<String, Long>()
+    private var lastEventTime = 0L
+
     private fun foregroundApp(): String? {
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        // Se mira siempre una ventana de 30 s (no solo lo nuevo desde la última vez): algunos móviles
-        // registran la apertura de una app con retraso, y así no se escapa ninguna.
         val now = System.currentTimeMillis()
-        val from = if (current == null) now - 10 * 60_000 else now - 30_000
+        val from = if (lastEventTime == 0L) now - 10 * 60_000 else lastEventTime - 5000
         val events = usm.queryEvents(from, now)
         val e = UsageEvents.Event()
-        var latestTime = -1L
-        var latest: String? = null
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
-            @Suppress("DEPRECATION")
-            if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND && e.timeStamp >= latestTime) {
-                latestTime = e.timeStamp
-                latest = e.packageName
+            val type = e.eventType
+            if (type != EV_RESUMED && type != EV_PAUSED && type != EV_STOPPED && type != EV_DESTROYED) continue
+            val pkg = e.packageName ?: continue
+            val cls = e.className ?: ""
+            val key = "${e.timeStamp}|$type|$pkg|$cls"
+            if (seen.containsKey(key)) continue
+            seen[key] = e.timeStamp
+            val comp = "$pkg/$cls"
+            if (type == EV_RESUMED) {
+                // Si se abre Piedra NFC, se limpia todo (por si quedó algo colgado)
+                if (pkg == packageName) resumed.clear()
+                resumed[comp] = pkg to e.timeStamp
+                if (e.timeStamp >= currentTime) {
+                    current = pkg
+                    currentTime = e.timeStamp
+                }
+                Diag.log("abre   $pkg ${cls.substringAfterLast('.')}")
+            } else {
+                if (resumed.remove(comp) != null && type == EV_PAUSED) Diag.log("cierra $pkg ${cls.substringAfterLast('.')}")
             }
+            if (e.timeStamp > lastEventTime) lastEventTime = e.timeStamp
         }
-        if (latest != null && latestTime >= currentTime) {
-            current = latest
-            currentTime = latestTime
-        }
+        seen.entries.removeAll { it.value < lastEventTime - 15_000 }
+
         trackWebApps(usm, now)
-        // Si estamos en el navegador que abrió una app web bloqueada, cuenta como esa app web
+        val blocked = Store.blocked(this)
+        // 1) ¿Hay alguna app bloqueada abierta en pantalla? -> esa
+        val hit = resumed.values.filter { it.first in blocked }.maxByOrNull { it.second }?.first
+        if (hit != null) return hit
+        // 2) ¿Estamos en el navegador que abrió una app web bloqueada? -> esa app web
         val proxy = proxyBlocked
         if (proxy != null && current == proxyBrowser) return proxy
         return current
@@ -259,6 +285,10 @@ class BlockService : Service() {
 
     companion object {
         private const val CHANNEL = "bloqueo"
+        private const val EV_RESUMED = 1
+        private const val EV_PAUSED = 2
+        private const val EV_STOPPED = 23
+        private const val EV_DESTROYED = 24
 
         /** Arranca el vigilante si hay apps bloqueadas y lo para si no. */
         fun sync(c: Context) {

@@ -184,6 +184,26 @@ class MainActivity : Activity() {
             textSize = 13f
         })
 
+        root.addView(button("Diagnóstico (ver y copiar registro)") {
+            val log = Diag.text()
+            val tv = TextView(this).apply {
+                text = log
+                textSize = 11f
+                setTextIsSelectable(true)
+                setPadding(px(16), px(8), px(16), px(8))
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Registro del bloqueo")
+                .setView(ScrollView(this).apply { addView(tv) })
+                .setPositiveButton("Copiar") { _, _ ->
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Piedra NFC", log))
+                    Toast.makeText(this, "Copiado: pégamelo en el chat", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cerrar", null)
+                .show()
+        })
+
         root.addView(TextView(this).apply {
             text = "Versión " + packageManager.getPackageInfo(packageName, 0).versionName
             textSize = 12f
