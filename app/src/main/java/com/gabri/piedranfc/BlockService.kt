@@ -15,9 +15,11 @@ import android.graphics.PixelFormat
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.View
@@ -29,14 +31,28 @@ import android.view.WindowManager
  */
 class BlockService : Service() {
 
+    // La capa se pone y se quita en el hilo principal; las comprobaciones van en un hilo aparte,
+    // para que nada de la app pueda frenarlas.
     private val handler = Handler(Looper.getMainLooper())
-    private var current: String? = null
-    private var currentTime = 0L
+    private val worker = HandlerThread("vigilante").apply { start() }
+    private val wh = Handler(worker.looper)
+    @Volatile private var current: String? = null
+    @Volatile private var currentTime = 0L
+    private var lastTick = 0L
 
     private val tick = object : Runnable {
         override fun run() {
-            check()
-            handler.postDelayed(this, 500)
+            val t0 = SystemClock.elapsedRealtime()
+            if (lastTick > 0 && t0 - lastTick > 2500) Diag.log("RETRASO: %.1f s sin poder mirar".format((t0 - lastTick) / 1000.0))
+            lastTick = t0
+            try {
+                check()
+            } catch (e: Exception) {
+                Diag.log("ERROR al comprobar: ${e.javaClass.simpleName}: ${e.message}")
+            }
+            val took = SystemClock.elapsedRealtime() - t0
+            if (took > 1000) Diag.log("Android tardó %.1f s en responder".format(took / 1000.0))
+            wh.postDelayed(this, 500)
         }
     }
 
@@ -47,7 +63,7 @@ class BlockService : Service() {
         Diag.log("servicio arrancado · batería sin restricciones: " + (if (pm.isIgnoringBatteryOptimizations(packageName)) "sí" else "NO") +
             " · capa: " + (if (Settings.canDrawOverlays(this)) "sí" else "NO"))
         goForeground()
-        handler.post(tick)
+        wh.post(tick)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -59,7 +75,8 @@ class BlockService : Service() {
     override fun onDestroy() {
         running = false
         Diag.log("servicio parado (apps bloqueadas: ${Store.blocked(this).size})")
-        handler.removeCallbacks(tick)
+        wh.removeCallbacks(tick)
+        worker.quitSafely()
         hideOverlay()
         // Si nos cierran con apps todavía bloqueadas, volvemos a arrancar
         if (Store.blocked(this).isNotEmpty()) Watchdog.restartSoon(this)
@@ -101,14 +118,14 @@ class BlockService : Service() {
         if (!power.isInteractive) return
         val blocked = Store.blocked(this)
         if (blocked.isEmpty()) {
-            hideOverlay()
+            handler.post { hideOverlay() }
             stopSelf()
             return
         }
         val pkg = foregroundApp()
         // La capa está puesta mientras la app de delante esté bloqueada, y solo se quita cuando
         // Android confirma que delante hay otra app (nunca por pulsar un botón).
-        if (pkg != null && pkg in blocked) showOverlay(pkg) else hideOverlay()
+        if (pkg != null && pkg in blocked) handler.post { showOverlay(pkg) } else handler.post { hideOverlay() }
     }
 
     // ---- Capa de bloqueo dibujada encima de todo (no depende de abrir pantallas) ----
