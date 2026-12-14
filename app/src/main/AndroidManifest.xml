@@ -24,6 +24,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Para saber cuál es la pantalla de inicio -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
         <!-- Para saber qué apps son navegadores (las apps web se abren dentro de ellos) -->
         <intent>
             <action android:name="android.intent.action.VIEW" />

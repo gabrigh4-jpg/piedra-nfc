@@ -179,11 +179,25 @@ class BlockService : Service() {
     // Una app bloqueada queda tapada hasta que Android diga que ESA app se ha cerrado, da igual en qué
     // orden lleguen los eventos de otras apps (el inicio o recientes a veces llegan desordenados).
 
-    private val resumed = HashMap<String, Pair<String, Long>>() // "paquete/actividad" -> (paquete, hora)
+    /** Estado de cada pantalla (actividad) que Android dice que está a la vista. */
+    private class Shown(val pkg: String, var time: Long, var paused: Boolean)
+
+    private val shown = HashMap<String, Shown>() // "paquete/actividad" -> estado
     private val seen = HashMap<String, Long>()
     private var lastEventTime = 0L
+    private var homes: Set<String> = emptySet()
+    private var lastHomeResume = 0L
+    private var lastHomePause = 0L
+
+    private fun loadHomes() {
+        @Suppress("DEPRECATION")
+        homes = packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_ALL
+        ).map { it.activityInfo.packageName }.toSet()
+    }
 
     private fun foregroundApp(): String? {
+        if (homes.isEmpty()) loadHomes()
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val now = System.currentTimeMillis()
         val from = if (lastEventTime == 0L) now - 10 * 60_000 else lastEventTime - 5000
@@ -199,17 +213,28 @@ class BlockService : Service() {
             if (seen.containsKey(key)) continue
             seen[key] = e.timeStamp
             val comp = "$pkg/$cls"
-            if (type == EV_RESUMED) {
-                // Si se abre Piedra NFC, se limpia todo (por si quedó algo colgado)
-                if (pkg == packageName) resumed.clear()
-                resumed[comp] = pkg to e.timeStamp
-                if (e.timeStamp >= currentTime) {
-                    current = pkg
-                    currentTime = e.timeStamp
+            val short = cls.substringAfterLast('.')
+            when (type) {
+                EV_RESUMED -> {
+                    if (pkg == packageName) shown.clear() // abrir Piedra NFC lo limpia todo
+                    shown[comp] = Shown(pkg, e.timeStamp, false)
+                    if (pkg in homes) lastHomeResume = maxOf(lastHomeResume, e.timeStamp)
+                    if (e.timeStamp >= currentTime) {
+                        current = pkg
+                        currentTime = e.timeStamp
+                    }
+                    Diag.log("abre   $pkg $short")
                 }
-                Diag.log("abre   $pkg ${cls.substringAfterLast('.')}")
-            } else {
-                if (resumed.remove(comp) != null && type == EV_PAUSED) Diag.log("cierra $pkg ${cls.substringAfterLast('.')}")
+                EV_PAUSED -> {
+                    // En pausa NO es cerrada: la app puede seguir a la vista (diálogo, permiso...)
+                    shown[comp]?.let { it.paused = true; it.time = e.timeStamp }
+                    if (pkg in homes) lastHomePause = maxOf(lastHomePause, e.timeStamp)
+                    Diag.log("pausa  $pkg $short")
+                }
+                else -> {
+                    // Oculta o destruida: ahora sí ha desaparecido de la pantalla
+                    if (shown.remove(comp) != null) Diag.log("oculta $pkg $short")
+                }
             }
             if (e.timeStamp > lastEventTime) lastEventTime = e.timeStamp
         }
@@ -217,10 +242,13 @@ class BlockService : Service() {
 
         trackWebApps(usm, now)
         val blocked = Store.blocked(this)
-        // 1) ¿Hay alguna app bloqueada abierta en pantalla? -> esa
-        val hit = resumed.values.filter { it.first in blocked }.maxByOrNull { it.second }?.first
+        val homeActive = lastHomeResume > lastHomePause
+        // Una app bloqueada sigue tapada mientras esté a la vista: abierta, o en pausa SIN que
+        // se haya abierto el inicio justo al pausarse (que es lo que pasa al salir de verdad).
+        val hit = shown.values.filter { s ->
+            s.pkg in blocked && (!s.paused || !(homeActive && lastHomeResume >= s.time - 300))
+        }.maxByOrNull { it.time }?.pkg
         if (hit != null) return hit
-        // 2) ¿Estamos en el navegador que abrió una app web bloqueada? -> esa app web
         val proxy = proxyBlocked
         if (proxy != null && current == proxyBrowser) return proxy
         return current
