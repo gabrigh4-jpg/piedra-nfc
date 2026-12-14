@@ -42,7 +42,10 @@ class BlockService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        Diag.log("servicio arrancado")
+        running = true
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        Diag.log("servicio arrancado · batería sin restricciones: " + (if (pm.isIgnoringBatteryOptimizations(packageName)) "sí" else "NO") +
+            " · capa: " + (if (Settings.canDrawOverlays(this)) "sí" else "NO"))
         goForeground()
         handler.post(tick)
     }
@@ -54,6 +57,8 @@ class BlockService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
+        Diag.log("servicio parado (apps bloqueadas: ${Store.blocked(this).size})")
         handler.removeCallbacks(tick)
         hideOverlay()
         // Si nos cierran con apps todavía bloqueadas, volvemos a arrancar
@@ -62,6 +67,7 @@ class BlockService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        Diag.log("app quitada de recientes")
         if (Store.blocked(this).isNotEmpty()) Watchdog.restartSoon(this)
         super.onTaskRemoved(rootIntent)
     }
@@ -319,18 +325,24 @@ class BlockService : Service() {
         private const val EV_DESTROYED = 24
 
         /** Arranca el vigilante si hay apps bloqueadas y lo para si no. */
-        fun sync(c: Context) {
+        fun sync(c: Context, from: String = "app") {
             val i = Intent(c, BlockService::class.java)
             if (Store.blocked(c).isEmpty()) {
                 Watchdog.cancel(c)
                 c.stopService(i)
             } else {
                 Watchdog.schedule(c)
+                if (running) return
                 try {
                     c.startForegroundService(i)
-                } catch (_: Exception) {
+                    Diag.log("arrancar vigilante (desde $from)")
+                } catch (e: Exception) {
+                    Diag.log("ANDROID NO DEJA arrancar el vigilante (desde $from): ${e.javaClass.simpleName}")
                 }
             }
         }
+
+        @Volatile
+        var running = false
     }
 }

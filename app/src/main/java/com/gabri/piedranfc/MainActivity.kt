@@ -200,6 +200,7 @@ class MainActivity : Activity() {
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("Piedra NFC", log))
                     Toast.makeText(this, "Copiado: pégamelo en el chat", Toast.LENGTH_SHORT).show()
                 }
+                .setNeutralButton("Borrar") { _, _ -> Diag.clear() }
                 .setNegativeButton("Cerrar", null)
                 .show()
         })

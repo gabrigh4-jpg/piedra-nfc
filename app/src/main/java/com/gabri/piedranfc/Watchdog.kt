@@ -17,7 +17,7 @@ import android.os.SystemClock
  */
 class WatchdogJob : JobService() {
     override fun onStartJob(params: JobParameters?): Boolean {
-        BlockService.sync(this)
+        BlockService.sync(this, "vigilante cada 15 min")
         return false
     }
 
@@ -45,6 +45,7 @@ object Watchdog {
 
     /** Rearranque rápido (en ~2 s) cuando el servicio se cierra sin que lo hayamos pedido. */
     fun restartSoon(c: Context) {
+        Diag.log("programado rearranque en 2 s")
         val pi = PendingIntent.getForegroundService(
             c, 7, Intent(c, BlockService::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT

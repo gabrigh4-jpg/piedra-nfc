@@ -45,6 +45,7 @@ class TagActivity : Activity() {
             return
         }
         val msg = Store.use(this, s)
+        Diag.log("pegatina «${s.name}»: $msg")
         Util.vibrate(this)
         Toast.makeText(applicationContext, msg, Toast.LENGTH_SHORT).show()
     }
