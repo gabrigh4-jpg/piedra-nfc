@@ -346,9 +346,11 @@ class BlockService : Service() {
             val i = Intent(c, BlockService::class.java)
             if (Store.blocked(c).isEmpty()) {
                 Watchdog.cancel(c)
+                Heartbeat.cancel(c)
                 c.stopService(i)
             } else {
                 Watchdog.schedule(c)
+                Heartbeat.schedule(c)
                 if (running) return
                 try {
                     c.startForegroundService(i)
