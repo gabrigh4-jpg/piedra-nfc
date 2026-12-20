@@ -104,6 +104,7 @@ class DnsVpnService : VpnService() {
                 .addAddress(VPN_ADDR, 32)
                 .addDnsServer(DNS_ADDR)
                 .addRoute(DNS_ADDR, 32) // solo el DNS falso entra en la VPN
+                .setMtu(1500)
             if (Build.VERSION.SDK_INT >= 29) b.setBlocking(true)
             try { b.addDisallowedApplication(packageName) } catch (_: Exception) {}
             tun = b.establish()
@@ -157,7 +158,9 @@ class DnsVpnService : VpnService() {
         } else {
             forward(dns) ?: return
         }
-        val resp = wrap(p, ihl, reply)
+        // Una respuesta que no cabe en un paquete se manda "truncada": el móvil la repite por otra vía
+        val fitted = if (reply.size > 1400) truncated(dns) else reply
+        val resp = wrap(p, ihl, fitted)
         synchronized(out) { out.write(resp) }
     }
 
@@ -171,22 +174,64 @@ class DnsVpnService : VpnService() {
         return false
     }
 
+    private var failures = 0
+    private var lastFailLog = 0L
+
+    /** Reenvía la consulta al DNS normal y devuelve la respuesta (o null si no contesta nadie). */
     private fun forward(q: ByteArray): ByteArray? {
+        // 1) El resolvedor de Android, por la red real (wifi / datos). Esta app está fuera de su
+        //    propia VPN, así que "red por defecto" para ella es la de verdad.
+        if (Build.VERSION.SDK_INT >= 29) {
+            val r = viaSystemResolver(q)
+            if (r != null) { failures = 0; return r }
+        }
+        // 2) Plan B: preguntar directamente a los DNS de la red o a 1.1.1.1 / 8.8.8.8
         for (server in upstream) {
             try {
                 DatagramSocket().use { s ->
                     protect(s)
-                    s.soTimeout = 3000
+                    s.soTimeout = 2500
                     s.send(DatagramPacket(q, q.size, server, 53))
                     val rb = ByteArray(4096)
                     val rp = DatagramPacket(rb, rb.size)
                     s.receive(rp)
+                    failures = 0
                     return rb.copyOf(rp.length)
                 }
             } catch (_: Exception) {
             }
         }
+        failures++
+        val now = System.currentTimeMillis()
+        if (now - lastFailLog > 10_000) {
+            lastFailLog = now
+            Diag.log("webs: el DNS normal no contesta ($failures fallos seguidos)")
+        }
         return null
+    }
+
+    private fun viaSystemResolver(q: ByteArray): ByteArray? {
+        if (Build.VERSION.SDK_INT < 29) return null
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var answer: ByteArray? = null
+        var error: String? = null
+        try {
+            android.net.DnsResolver.getInstance().rawQuery(
+                null, q, android.net.DnsResolver.FLAG_EMPTY, java.util.concurrent.Executor { it.run() }, null,
+                object : android.net.DnsResolver.Callback<ByteArray> {
+                    override fun onAnswer(a: ByteArray, rcode: Int) { answer = a; latch.countDown() }
+                    override fun onError(e: android.net.DnsResolver.DnsException) { error = "${e.code}"; latch.countDown() }
+                }
+            )
+            latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: Exception) {
+            error = e.javaClass.simpleName
+        }
+        if (answer == null && error != null) {
+            val now = System.currentTimeMillis()
+            if (now - lastFailLog > 10_000) { lastFailLog = now; Diag.log("webs: resolvedor de Android falló ($error), pruebo plan B") }
+        }
+        return answer
     }
 
     private fun notifyBlocked(name: String) {
@@ -256,6 +301,14 @@ class DnsVpnService : VpnService() {
                 i += len + 1
             }
             return sb.toString().lowercase().trimEnd('.').ifEmpty { null }
+        }
+
+        /** Respuesta vacía con la marca "truncada" (TC), para respuestas demasiado grandes. */
+        private fun truncated(q: ByteArray): ByteArray {
+            val r = nxdomain(q)
+            r[2] = (r[2].toInt() or 0x02).toByte()
+            r[3] = 0x80.toByte() // RA, sin error
+            return r
         }
 
         /** Respuesta "ese nombre no existe" a partir de la pregunta. */
