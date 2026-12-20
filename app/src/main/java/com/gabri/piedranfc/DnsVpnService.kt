@@ -45,11 +45,19 @@ class DnsVpnService : VpnService() {
     @Volatile private var upstream: List<InetAddress> = emptyList()
     @Volatile private var realNet: android.net.Network? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        running = true
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Diag.init(this)
         goForeground()
         if (Store.blockedDomains(this).isEmpty()) {
+            // Cerrar la VPN de verdad: Android la mantiene viva mientras esté conectada
             stopVpn()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
             return START_NOT_STICKY
         }
         if (tun == null) startVpn()
@@ -57,6 +65,7 @@ class DnsVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        running = false
         stopVpn()
         pool.shutdownNow()
         super.onDestroy()
@@ -187,6 +196,7 @@ class DnsVpnService : VpnService() {
 
     private var failures = 0
     private var lastFailLog = 0L
+    private var lastResolverLog = 0L
 
     /** Reenvía la consulta al DNS normal y devuelve la respuesta (o null si no contesta nadie). */
     private fun forward(q: ByteArray): ByteArray? {
@@ -241,7 +251,7 @@ class DnsVpnService : VpnService() {
         }
         if (answer == null && error != null) {
             val now = System.currentTimeMillis()
-            if (now - lastFailLog > 10_000) { lastFailLog = now; Diag.log("webs: resolvedor de Android falló ($error), pruebo plan B") }
+            if (now - lastResolverLog > 60_000) { lastResolverLog = now; Diag.log("webs: resolvedor de Android falló ($error), pruebo plan B") }
         }
         return answer
     }
@@ -259,6 +269,9 @@ class DnsVpnService : VpnService() {
 
     companion object {
         private const val CH = "webs"
+
+        @Volatile
+        var running = false
         private const val VPN_ADDR = "10.111.222.1"
         private const val DNS_ADDR = "10.111.222.2"
 
@@ -283,7 +296,10 @@ class DnsVpnService : VpnService() {
         fun sync(c: Context, from: String = "app") {
             val i = Intent(c, DnsVpnService::class.java)
             if (Store.blockedDomains(c).isEmpty()) {
-                c.stopService(i)
+                // Si está en marcha, se le avisa para que cierre la VPN y se pare solo
+                if (running) {
+                    try { c.startForegroundService(i) } catch (_: Exception) { c.stopService(i) }
+                }
                 return
             }
             if (VpnService.prepare(c) != null) {

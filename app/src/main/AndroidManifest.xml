@@ -3,6 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.NFC" />
+    <!-- Para reenviar las consultas de webs permitidas al DNS real (sin esto no hay internet con el bloqueo de webs) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Saber qué app está delante (Ajustes → Acceso de uso) -->
     <uses-permission
