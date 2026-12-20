@@ -18,6 +18,7 @@ import android.os.SystemClock
 class WatchdogJob : JobService() {
     override fun onStartJob(params: JobParameters?): Boolean {
         BlockService.sync(this, "vigilante cada 15 min")
+        DnsVpnService.sync(this, "vigilante cada 15 min")
         return false
     }
 

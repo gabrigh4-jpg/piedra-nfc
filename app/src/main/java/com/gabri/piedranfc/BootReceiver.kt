@@ -11,6 +11,7 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             Diag.log("aviso del sistema: ${intent.action?.substringAfterLast('.')}")
             BlockService.sync(context, "sistema")
+            DnsVpnService.sync(context, "sistema")
         }
     }
 }

@@ -18,7 +18,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Una pegatina registrada. mode: "lock" (solo bloquea), "unlock" (solo desbloquea), "toggle" (alterna). */
-data class Sticker(val uid: String, val name: String, val mode: String, val apps: Set<String>)
+data class Sticker(
+    val uid: String,
+    val name: String,
+    val mode: String,
+    val apps: Set<String>,
+    val domains: Set<String> = emptySet() // webs: "youtube.com" bloquea también m.youtube.com, www..., etc.
+)
 
 /** Todo se guarda en el móvil, en SharedPreferences. Nada sale del teléfono. */
 object Store {
@@ -34,11 +40,13 @@ object Store {
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             val a = o.getJSONArray("apps")
+            val d = o.optJSONArray("domains") ?: JSONArray()
             Sticker(
                 o.getString("uid"),
                 o.getString("name"),
                 o.getString("mode"),
-                (0 until a.length()).map { a.getString(it) }.toSet()
+                (0 until a.length()).map { a.getString(it) }.toSet(),
+                (0 until d.length()).map { d.getString(it) }.toSet()
             )
         }
     }
@@ -52,6 +60,7 @@ object Store {
                     .put("name", s.name)
                     .put("mode", s.mode)
                     .put("apps", JSONArray(s.apps.toList()))
+                    .put("domains", JSONArray(s.domains.toList()))
             )
         }
         prefs(c).edit().putString("stickers", arr.toString()).commit()
@@ -74,29 +83,66 @@ object Store {
         IconSwitcher.update(c)
     }
 
+    /** Webs bloqueadas ahora mismo (dominios). */
+    fun blockedDomains(c: Context): Set<String> = prefs(c).getStringSet("blocked_domains", emptySet())?.toSet() ?: emptySet()
+
+    fun setBlockedDomains(c: Context, d: Set<String>) {
+        prefs(c).edit().putStringSet("blocked_domains", HashSet(d)).commit()
+        DnsVpnService.sync(c)
+    }
+
+    /** ¿Hay algo bloqueado (apps o webs)? */
+    fun anyBlocked(c: Context) = blocked(c).isNotEmpty() || blockedDomains(c).isNotEmpty()
+
     fun emergencyAt(c: Context): Long = prefs(c).getLong("emergency", 0L)
 
     fun setEmergency(c: Context, t: Long) {
         prefs(c).edit().putLong("emergency", t).commit()
     }
 
-    /** Aplica la acción de una pegatina y devuelve el mensaje para el usuario. */
+    /** Aplica la acción de una pegatina (apps y webs) y devuelve el mensaje para el usuario. */
     fun use(c: Context, s: Sticker): String {
         val b = blocked(c).toMutableSet()
+        val d = blockedDomains(c).toMutableSet()
         val lock = when (s.mode) {
             MODE_LOCK -> true
             MODE_UNLOCK -> false
-            else -> s.apps.none { it in b }
+            else -> s.apps.none { it in b } && s.domains.none { it in d }
         }
         return if (lock) {
             b.addAll(s.apps)
+            d.addAll(s.domains)
+            setBlockedDomains(c, d)
             setBlocked(c, b)
-            "🔒 ${s.name}: ${s.apps.size} apps bloqueadas"
+            val parts = listOfNotNull(
+                if (s.apps.isNotEmpty()) "${s.apps.size} apps" else null,
+                if (s.domains.isNotEmpty()) "${s.domains.size} webs" else null
+            )
+            "🔒 ${s.name}: ${parts.joinToString(" y ")} bloqueadas"
         } else {
-            if (s.apps.isEmpty()) b.clear() else b.removeAll(s.apps)
+            if (s.apps.isEmpty() && s.domains.isEmpty()) {
+                b.clear(); d.clear()
+            } else {
+                b.removeAll(s.apps); d.removeAll(s.domains)
+            }
+            setBlockedDomains(c, d)
             setBlocked(c, b)
-            if (b.isEmpty()) "🔓 ${s.name}: todo desbloqueado" else "🔓 ${s.name}: apps desbloqueadas"
+            if (b.isEmpty() && d.isEmpty()) "🔓 ${s.name}: todo desbloqueado" else "🔓 ${s.name}: desbloqueado"
         }
+    }
+
+    /**
+     * Convierte lo que escribe el usuario en un dominio limpio:
+     * "https://www.YouTube.com/watch?v=x" -> "youtube.com".
+     */
+    fun cleanDomain(raw: String): String? {
+        var t = raw.trim().lowercase()
+        if (t.isEmpty()) return null
+        t = t.substringAfter("://")
+        t = t.substringBefore('/').substringBefore('?').substringBefore('#').substringBefore(':')
+        t = t.removePrefix("www.").removePrefix("m.").trim('.')
+        if (!t.contains('.') || t.any { !(it.isLetterOrDigit() || it == '.' || it == '-') }) return null
+        return t
     }
 }
 

@@ -20,7 +20,7 @@ object IconSwitcher {
     }
 
     fun update(c: Context) {
-        val musgo = enabled(c) && Store.blocked(c).isNotEmpty()
+        val musgo = enabled(c) && Store.anyBlocked(c)
         // Primero se activa el nuevo y luego se apaga el viejo, para que nunca se quede sin icono
         if (musgo) {
             set(c, "IconMusgo", true); set(c, "IconLisa", false)

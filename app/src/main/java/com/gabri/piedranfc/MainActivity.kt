@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
+import android.net.VpnService
 import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
@@ -39,13 +40,25 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         BlockService.sync(this)
+        DnsVpnService.sync(this)
         IconSwitcher.update(this)
         render()
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_VPN) {
+            DnsVpnService.sync(this)
+            render()
+        }
+    }
+
     private fun render() {
         val blocked = Store.blocked(this)
-        val locked = blocked.isNotEmpty()
+        val blockedWebs = Store.blockedDomains(this)
+        val locked = blocked.isNotEmpty() || blockedWebs.isNotEmpty()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(20), px(24), px(20), px(40))
@@ -58,13 +71,21 @@ class MainActivity : Activity() {
 
         // Estado actual
         root.addView(TextView(this).apply {
-            text = if (locked) "🔒 Bloqueadas ahora (${blocked.size})" else "🔓 Todo desbloqueado"
+            text = if (locked) "🔒 Bloqueado ahora: ${blocked.size} apps, ${blockedWebs.size} webs" else "🔓 Todo desbloqueado"
             textSize = 17f
             setPadding(0, px(12), 0, px(6))
         })
         if (locked) {
             blocked.sortedBy { Util.label(this, it).lowercase() }
                 .forEach { root.addView(Util.appRow(this, it, grey = true, sizeDp = 32)) }
+            blockedWebs.sorted().forEach { d ->
+                root.addView(TextView(this).apply {
+                    text = "🌐  $d"
+                    textSize = 16f
+                    setTextColor(Color.GRAY)
+                    setPadding(px(6), px(6), 0, px(6))
+                })
+            }
             root.addView(TextView(this).apply { setPadding(0, px(8), 0, 0) })
         }
 
@@ -90,6 +111,16 @@ class MainActivity : Activity() {
                 }
             })
         }
+        val usesWebs = Store.stickers(this).any { it.domains.isNotEmpty() }
+        if (usesWebs && VpnService.prepare(this) != null) {
+            root.addView(warn("Para bloquear webs, Piedra NFC necesita el permiso de VPN. Es una VPN local: solo mira los nombres de las webs y no envía nada fuera del móvil."))
+            root.addView(button("Dar permiso de VPN") {
+                VpnService.prepare(this)?.let {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(it, REQ_VPN)
+                }
+            })
+        }
         if (!Settings.canDrawOverlays(this)) {
             root.addView(warn("Falta el permiso de «Mostrar sobre otras apps»: sirve para tapar la app bloqueada."))
             root.addView(button("Dar permiso") {
@@ -109,7 +140,7 @@ class MainActivity : Activity() {
         }
         list.forEach { s ->
             val desc = Util.modeText(s.mode) + " · " +
-                if (s.mode == Store.MODE_UNLOCK && s.apps.isEmpty()) "todas las apps" else "${s.apps.size} apps"
+                if (s.mode == Store.MODE_UNLOCK && s.apps.isEmpty() && s.domains.isEmpty()) "todo" else "${s.apps.size} apps, ${s.domains.size} webs"
             root.addView(Button(this).apply {
                 text = "${s.name}\n$desc"
                 isAllCaps = false
@@ -157,7 +188,7 @@ class MainActivity : Activity() {
                     root.addView(button("Cancelar la petición (las apps siguen bloqueadas)") { Store.setEmergency(this, 0L); BlockService.sync(this); render() })
                 }
                 else -> root.addView(button("Desbloquear todo ahora") {
-                    Store.setBlocked(this, emptySet()); render()
+                    Store.setBlockedDomains(this, emptySet()); Store.setBlocked(this, emptySet()); render()
                 })
             }
         }
@@ -242,4 +273,8 @@ class MainActivity : Activity() {
     }
 
     private fun px(v: Int) = (v * dp).toInt()
+
+    companion object {
+        private const val REQ_VPN = 77
+    }
 }

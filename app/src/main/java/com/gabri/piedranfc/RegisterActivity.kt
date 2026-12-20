@@ -8,6 +8,7 @@ import android.nfc.Tag
 import android.nfc.tech.Ndef
 import android.nfc.tech.NdefFormatable
 import android.os.Bundle
+import android.text.InputType
 import android.view.Gravity
 import android.widget.Button
 import android.widget.CheckBox
@@ -163,6 +164,22 @@ class RegisterActivity : Activity(), NfcAdapter.ReaderCallback {
         group.check(1000 + modes.indexOf(existing?.mode ?: Store.MODE_LOCK).coerceAtLeast(0))
         root.addView(group)
 
+        // Webs: una por línea. Se bloquea el dominio entero (y sus enlaces), en cualquier navegador.
+        root.addView(label("Webs"))
+        root.addView(TextView(this).apply {
+            text = "Una por línea. Con poner «youtube.com» se bloquea toda la web, también los enlaces a vídeos y la versión móvil, en cualquier navegador. Puedes pegar un enlace entero."
+            textSize = 13f
+            setPadding(0, 0, 0, px(4))
+        })
+        val webs = EditText(this).apply {
+            hint = "youtube.com\ninstagram.com"
+            setText(existing?.domains?.sorted()?.joinToString("\n") ?: "")
+            minLines = 2
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_VARIATION_URI
+            isSingleLine = false
+        }
+        root.addView(webs)
+
         root.addView(label("Apps"))
         val hint = TextView(this).apply {
             textSize = 13f
@@ -171,7 +188,7 @@ class RegisterActivity : Activity(), NfcAdapter.ReaderCallback {
         root.addView(hint)
         fun updateHint() {
             hint.text = if (group.checkedRadioButtonId == 1001)
-                "Si no marcas ninguna, esta pegatina desbloquea todas las apps."
+                "Si no marcas ninguna app ni pones ninguna web, esta pegatina lo desbloquea todo."
             else
                 "Marca las apps que quieres bloquear."
         }
@@ -198,11 +215,15 @@ class RegisterActivity : Activity(), NfcAdapter.ReaderCallback {
                 val n = name.text.toString().trim()
                 val mode = modes[group.checkedRadioButtonId - 1000]
                 val apps = boxes.filter { it.isChecked }.map { it.tag as String }.toSet()
+                val lines = webs.text.toString().split('\n', ',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
+                val bad = lines.filter { Store.cleanDomain(it) == null }
+                val domains = lines.mapNotNull { Store.cleanDomain(it) }.toSet()
                 when {
                     n.isEmpty() -> toast("Ponle un nombre")
-                    mode != Store.MODE_UNLOCK && apps.isEmpty() -> toast("Elige al menos una app")
+                    bad.isNotEmpty() -> toast("No entiendo esta web: ${bad.first()}")
+                    mode != Store.MODE_UNLOCK && apps.isEmpty() && domains.isEmpty() -> toast("Elige al menos una app o una web")
                     else -> {
-                        Store.upsert(this@RegisterActivity, Sticker(uid, n, mode, apps))
+                        Store.upsert(this@RegisterActivity, Sticker(uid, n, mode, apps, domains))
                         toast("Guardada")
                         finish()
                     }

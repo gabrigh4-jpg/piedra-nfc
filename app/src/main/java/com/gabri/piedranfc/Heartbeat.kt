@@ -16,11 +16,12 @@ import android.os.SystemClock
 class HeartbeatReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Diag.init(context)
-        if (Store.blocked(context).isEmpty()) return
-        if (!BlockService.running) {
+        if (!Store.anyBlocked(context)) return
+        if (Store.blocked(context).isNotEmpty() && !BlockService.running) {
             Diag.log("latido: el vigilante no estaba en marcha, lo arranco")
             BlockService.sync(context, "latido")
         }
+        DnsVpnService.sync(context, "latido")
         Heartbeat.schedule(context)
     }
 }

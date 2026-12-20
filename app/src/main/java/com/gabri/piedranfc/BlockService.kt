@@ -345,8 +345,12 @@ class BlockService : Service() {
         fun sync(c: Context, from: String = "app") {
             val i = Intent(c, BlockService::class.java)
             if (Store.blocked(c).isEmpty()) {
-                Watchdog.cancel(c)
-                Heartbeat.cancel(c)
+                if (!Store.anyBlocked(c)) {
+                    Watchdog.cancel(c)
+                    Heartbeat.cancel(c)
+                } else {
+                    Heartbeat.schedule(c)
+                }
                 c.stopService(i)
             } else {
                 Watchdog.schedule(c)

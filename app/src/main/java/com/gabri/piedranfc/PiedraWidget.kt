@@ -20,7 +20,7 @@ class PiedraWidget : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(c)
             val ids = manager.getAppWidgetIds(ComponentName(c, PiedraWidget::class.java))
             if (ids.isEmpty()) return
-            val locked = Store.blocked(c).isNotEmpty()
+            val locked = Store.anyBlocked(c)
             val views = RemoteViews(c.packageName, R.layout.widget_piedra).apply {
                 setImageViewResource(R.id.widget_stone, if (locked) R.drawable.piedra_musgo else R.drawable.piedra_lisa)
                 setTextViewText(R.id.widget_text, if (locked) "Bloqueado" else "Desbloqueado")

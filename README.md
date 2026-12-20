@@ -6,6 +6,7 @@ App de Android para bloquear y desbloquear apps con pegatinas NFC.
 - Al pasar el móvil por una pegatina, Android abre la app sola, aplica la acción y vibra. No hace falta abrir nada antes.
 - Las apps bloqueadas quedan tapadas por una pantalla de bloqueo hasta que pases la pegatina de desbloqueo.
 - Con apps bloqueadas, no se puede cambiar la configuración. Si pierdes la pegatina, existe un desbloqueo de emergencia que tarda 10 minutos.
+- Bloquea también **webs** en cualquier navegador (por dominio: `youtube.com` incluye enlaces a vídeos y la versión móvil). Usa una VPN local que solo filtra nombres (DNS); no envía nada fuera del móvil.
 - Todo se guarda en el móvil. No hay cuentas, anuncios ni conexión a internet.
 
 ## Instalar o actualizar
