@@ -78,6 +78,7 @@ object Store {
         val e = prefs(c).edit().putStringSet("blocked", HashSet(apps))
         if (apps.isEmpty()) e.putLong("emergency", 0L)
         e.commit()
+        if (apps.isEmpty() && blockedDomains(c).isEmpty()) Timed.clear(c)
         BlockService.sync(c)
         PiedraWidget.refresh(c)
         IconSwitcher.update(c)

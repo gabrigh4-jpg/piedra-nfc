@@ -16,6 +16,7 @@ import android.os.SystemClock
 class HeartbeatReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Diag.init(context)
+        Timed.checkDue(context)
         if (!Store.anyBlocked(context)) return
         if (Store.blocked(context).isNotEmpty() && !BlockService.running) {
             Diag.log("latido: el vigilante no estaba en marcha, lo arranco")

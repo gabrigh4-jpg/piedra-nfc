@@ -39,6 +39,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Timed.checkDue(this)
         BlockService.sync(this)
         DnsVpnService.sync(this)
         IconSwitcher.update(this)
@@ -88,6 +89,17 @@ class MainActivity : Activity() {
             }
             root.addView(TextView(this).apply { setPadding(0, px(8), 0, 0) })
         }
+        if (Timed.active(this)) {
+            val left = Timed.until(this) - System.currentTimeMillis()
+            root.addView(TextView(this).apply {
+                text = "⏱ Bloqueo por tiempo hasta las ${Timed.hhmm(Timed.until(this@MainActivity))} (quedan ${duration(left)})"
+                textSize = 16f
+                setPadding(0, 0, 0, px(8))
+            })
+        }
+        root.addView(button(if (Timed.active(this)) "⏱ Cambiar o ampliar el bloqueo por tiempo…" else "⏱ Bloquear hasta una hora…") {
+            startTimedFlow()
+        })
 
         // Permisos necesarios
         val nfc = NfcAdapter.getDefaultAdapter(this)
@@ -273,6 +285,74 @@ class MainActivity : Activity() {
     }
 
     private fun px(v: Int) = (v * dp).toInt()
+
+    // ---- Bloqueo por tiempo ----
+
+    /** 1) Qué bloquear  2) Hasta qué hora  3) Confirmar. */
+    private fun startTimedFlow() {
+        val lockers = Store.stickers(this).filter {
+            it.mode != Store.MODE_UNLOCK && (it.apps.isNotEmpty() || it.domains.isNotEmpty())
+        }
+        if (lockers.isEmpty()) {
+            Toast.makeText(this, "Primero configura una pegatina de bloqueo: ahí eliges qué apps y webs se bloquean.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val options = lockers.map { "${it.name}  (${it.apps.size} apps, ${it.domains.size} webs)" }.toMutableList()
+        if (lockers.size > 1) options.add(0, "Todo lo de mis pegatinas de bloqueo")
+        AlertDialog.Builder(this)
+            .setTitle("¿Qué quieres bloquear?")
+            .setItems(options.toTypedArray()) { _, which ->
+                val chosen = if (lockers.size > 1 && which == 0) lockers else listOf(lockers[if (lockers.size > 1) which - 1 else which])
+                val apps = chosen.flatMap { it.apps }.toSet()
+                val domains = chosen.flatMap { it.domains }.toSet()
+                pickEndTime(apps, domains)
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun pickEndTime(apps: Set<String>, domains: Set<String>) {
+        val start = java.util.Calendar.getInstance().apply { add(java.util.Calendar.HOUR_OF_DAY, 1) }
+        android.app.TimePickerDialog(this, { _, h, m ->
+            val end = java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.HOUR_OF_DAY, h)
+                set(java.util.Calendar.MINUTE, m)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+                // Una hora que ya pasó hoy significa mañana
+                if (timeInMillis <= System.currentTimeMillis() + 60_000) add(java.util.Calendar.DAY_OF_MONTH, 1)
+            }.timeInMillis
+            val parts = listOfNotNull(
+                if (apps.isNotEmpty()) "${apps.size} apps" else null,
+                if (domains.isNotEmpty()) "${domains.size} webs" else null
+            ).joinToString(" y ")
+            AlertDialog.Builder(this)
+                .setTitle("¿Bloquear hasta las ${Timed.hhmm(end)}?")
+                .setMessage("Se bloquean $parts durante ${duration(end - System.currentTimeMillis())}. " +
+                    "A esa hora se desbloquean solas. La pegatina de desbloqueo sigue funcionando por si lo necesitas antes.")
+                .setPositiveButton("Bloquear") { _, _ ->
+                    Timed.start(this, apps, domains, end)
+                    Util.vibrate(this)
+                    Toast.makeText(this, "🔒 Bloqueado hasta las ${Timed.hhmm(end)}", Toast.LENGTH_SHORT).show()
+                    render()
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }, start.get(java.util.Calendar.HOUR_OF_DAY), 0, true).apply {
+            setTitle("¿Hasta qué hora?")
+        }.show()
+    }
+
+    private fun duration(ms: Long): String {
+        val min = (ms / 60_000).coerceAtLeast(1)
+        val h = min / 60
+        val m = min % 60
+        return when {
+            h == 0L -> "$m min"
+            m == 0L -> "$h h"
+            else -> "$h h $m min"
+        }
+    }
 
     companion object {
         private const val REQ_VPN = 77

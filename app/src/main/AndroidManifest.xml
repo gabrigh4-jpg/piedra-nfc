@@ -154,6 +154,10 @@
         </service>
 
         <receiver
+            android:name=".TimedEndReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".HeartbeatReceiver"
             android:exported="false" />
 
