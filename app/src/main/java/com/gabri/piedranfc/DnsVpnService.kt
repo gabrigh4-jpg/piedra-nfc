@@ -21,7 +21,6 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.InetAddress
-import java.util.concurrent.Executors
 
 /**
  * Bloqueo de webs en TODOS los navegadores y apps.
@@ -34,7 +33,13 @@ class DnsVpnService : VpnService() {
 
     private var tun: ParcelFileDescriptor? = null
     private var reader: Thread? = null
-    private val pool = Executors.newFixedThreadPool(4)
+    // Como mucho 8 consultas a la vez y 100 en espera: si se acumulan (red caída), se descartan
+    // las nuevas en vez de llenar la memoria.
+    private val pool = java.util.concurrent.ThreadPoolExecutor(
+        2, 8, 30, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.ArrayBlockingQueue(100),
+        java.util.concurrent.ThreadPoolExecutor.DiscardPolicy()
+    )
     private val main = Handler(Looper.getMainLooper())
     private val lastToast = HashMap<String, Long>()
     @Volatile private var upstream: List<InetAddress> = emptyList()

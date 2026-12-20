@@ -39,14 +39,26 @@ class App : Application() {
             for (x in exits) {
                 Diag.log(
                     "cierre anterior (${fmt.format(Date(x.timestamp))}): ${reason(x.reason)}" +
-                        (x.description?.let { " · $it" } ?: "") +
-                        " · memoria usada ${x.pss / 1024} MB"
+                        (x.description?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") +
+                        " · señal/estado ${x.status}" +
+                        " · prioridad al morir: ${importance(x.importance)}" +
+                        " · memoria ${x.pss / 1024} MB"
                 )
             }
             exits.maxOfOrNull { it.timestamp }?.let { prefs.edit().putLong("ultimo_cierre_visto", it).apply() }
         } catch (e: Exception) {
             Diag.log("no se pudo leer el motivo del cierre: ${e.message}")
         }
+    }
+
+    /** Lo "importante" que era la app para Android cuando la mató (cuanto más bajo, antes la mata). */
+    private fun importance(i: Int) = when {
+        i <= 100 -> "primer plano ($i)"
+        i <= 125 -> "servicio en primer plano ($i)"
+        i <= 230 -> "perceptible ($i)"
+        i <= 300 -> "servicio ($i)"
+        i <= 400 -> "en caché, la primera en morir ($i)"
+        else -> "sin proceso ($i)"
     }
 
     private fun reason(r: Int) = when (r) {
