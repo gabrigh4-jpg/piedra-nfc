@@ -43,6 +43,7 @@ class DnsVpnService : VpnService() {
     private val main = Handler(Looper.getMainLooper())
     private val lastToast = HashMap<String, Long>()
     @Volatile private var upstream: List<InetAddress> = emptyList()
+    @Volatile private var realNet: android.net.Network? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Diag.init(this)
@@ -92,6 +93,7 @@ class DnsVpnService : VpnService() {
                 val caps = cm.getNetworkCapabilities(net) ?: continue
                 if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
                 if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+                if (realNet == null) realNet = net
                 cm.getLinkProperties(net)?.dnsServers?.filterIsInstance<Inet4Address>()?.let { found += it }
             }
         } catch (_: Exception) {
@@ -111,6 +113,10 @@ class DnsVpnService : VpnService() {
                 .addRoute(DNS_ADDR, 32) // solo el DNS falso entra en la VPN
                 .setMtu(1500)
             if (Build.VERSION.SDK_INT >= 29) b.setBlocking(true)
+            // MUY IMPORTANTE: si la VPN no configura IPv6, Android BLOQUEA todo el tráfico IPv6 del móvil.
+            // Esta VPN solo filtra el DNS, así que el IPv6 (y el IPv4 que no va al DNS falso) sale por la red normal.
+            b.allowFamily(android.system.OsConstants.AF_INET6)
+            b.allowFamily(android.system.OsConstants.AF_INET)
             try { b.addDisallowedApplication(packageName) } catch (_: Exception) {}
             tun = b.establish()
             if (tun == null) {
@@ -184,6 +190,7 @@ class DnsVpnService : VpnService() {
 
     /** Reenvía la consulta al DNS normal y devuelve la respuesta (o null si no contesta nadie). */
     private fun forward(q: ByteArray): ByteArray? {
+        if (failures >= 3) { realNet = null; upstream = findUpstream() }
         // 1) El resolvedor de Android, por la red real (wifi / datos). Esta app está fuera de su
         //    propia VPN, así que "red por defecto" para ella es la de verdad.
         if (Build.VERSION.SDK_INT >= 29) {
@@ -222,7 +229,7 @@ class DnsVpnService : VpnService() {
         var error: String? = null
         try {
             android.net.DnsResolver.getInstance().rawQuery(
-                null, q, android.net.DnsResolver.FLAG_EMPTY, java.util.concurrent.Executor { it.run() }, null,
+                realNet, q, android.net.DnsResolver.FLAG_EMPTY, java.util.concurrent.Executor { it.run() }, null,
                 object : android.net.DnsResolver.Callback<ByteArray> {
                     override fun onAnswer(a: ByteArray, rcode: Int) { answer = a; latch.countDown() }
                     override fun onError(e: android.net.DnsResolver.DnsException) { error = "${e.code}"; latch.countDown() }
