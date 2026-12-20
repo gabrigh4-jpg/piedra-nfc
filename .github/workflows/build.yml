@@ -1,8 +1,8 @@
 name: Compilar APK
 
+# Solo se compila a mano (pestaña Actions -> Compilar APK -> Run workflow),
+# para no gastar minutos de GitHub con cada cambio.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
