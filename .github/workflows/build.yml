@@ -1,7 +1,6 @@
 name: Compilar APK
 
-# Solo se compila a mano (pestaña Actions -> Compilar APK -> Run workflow),
-# para no gastar minutos de GitHub con cada cambio.
+# Repositorio público: compilar no gasta minutos de GitHub.
 on:
   workflow_dispatch:
 
@@ -22,6 +21,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
+
+      - name: Clave de firma (guardada como secreto, no está en el código)
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "Falta el secreto KEYSTORE_B64"; exit 1; fi
+          echo "$KEYSTORE_B64" | base64 -d > app/piedra.jks
 
       - name: Compilar
         run: gradle --no-daemon assembleRelease
